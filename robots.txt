@@ -4,5 +4,6 @@ Disallow: /admin/
 Disallow: /admin.html
 Disallow: /scarica.html
 Disallow: /config.js
+Disallow: /api/
 
-Sitemap: https://nicola-pixel.github.io/sitopriscilla/sitemap.xml
+Sitemap: https://priscillacastellanitarabini.com/sitemap.xml

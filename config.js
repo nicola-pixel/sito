@@ -5,8 +5,7 @@
 window.PriscillaConfig = {
   // URL pubblico del sito (senza slash finale). Lasciare vuoto per usare il dominio corrente.
   // Aggiornare anche robots.txt e sitemap.xml con lo stesso dominio in produzione.
-  // Esempio: 'https://www.tuodominio.it'
-  siteUrl: '',
+  siteUrl: 'https://priscillacastellanitarabini.com',
   // Password admin di bootstrap (usata finché non la cambi da Impostazioni, dove viene salvata sul server).
   // In produzione puoi anche impostare ADMIN_PASSWORD su Vercel.
   adminPassword: 'priscilla',
