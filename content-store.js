@@ -24,7 +24,14 @@
     return (config.adminPassword || '').trim();
   }
 
+  // Copia in memoria: su Safari iOS localStorage ha ~5 MB e i contenuti con
+  // immagini base64 possono superarlo, quindi la memoria è la fonte primaria.
+  var memoryCache = Object.create(null);
+
   function readLocalArray(key) {
+    if (Object.prototype.hasOwnProperty.call(memoryCache, key)) {
+      return memoryCache[key].slice();
+    }
     try {
       var raw = global.localStorage.getItem(key);
       var parsed = raw ? JSON.parse(raw) : [];
@@ -35,7 +42,16 @@
   }
 
   function writeLocalArray(key, value) {
-    global.localStorage.setItem(key, JSON.stringify(Array.isArray(value) ? value : []));
+    var list = Array.isArray(value) ? value.slice() : [];
+    memoryCache[key] = list;
+    try {
+      global.localStorage.setItem(key, JSON.stringify(list));
+    } catch (e) {
+      // Quota superata: rimuovi la copia vecchia per non mostrare dati obsoleti.
+      try {
+        global.localStorage.removeItem(key);
+      } catch (e2) {}
+    }
   }
 
   function getLocalSnapshot() {
@@ -406,6 +422,7 @@
     STORAGE_KEY_CATEGORIE_BLOG: STORAGE_KEY_CATEGORIE_BLOG,
     STORAGE_KEY_TAG_BLOG: STORAGE_KEY_TAG_BLOG,
     load: load,
+    readArray: readLocalArray,
     getLocalSnapshot: getLocalSnapshot,
     savePost: savePost,
     saveRecipe: saveRecipe,

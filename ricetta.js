@@ -5,6 +5,8 @@
   var fmt = window.PriscillaContentFormat;
 
   function getRecipes() {
+    var store = window.PriscillaContent;
+    if (store && typeof store.readArray === 'function') return store.readArray(STORAGE_KEY_RICETTE);
     try {
       var raw = localStorage.getItem(STORAGE_KEY_RICETTE);
       return raw ? JSON.parse(raw) : [];

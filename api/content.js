@@ -23,7 +23,11 @@ var CATEGORIES_PATH = 'content/meta/categories.json';
 var TAGS_PATH = 'content/meta/tags.json';
 var BLOG_CATEGORIES_PATH = 'content/meta/blog-categories.json';
 var BLOG_TAGS_PATH = 'content/meta/blog-tags.json';
+var IMAGES_PREFIX = 'content/images/';
 var MAX_JSON_BYTES = 4 * 1024 * 1024;
+var DATA_URL_RE = /^data:(image\/(png|jpe?g|webp|gif|avif));base64,([A-Za-z0-9+/=\s]+)$/i;
+
+var crypto = require('crypto');
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -179,13 +183,73 @@ async function readJsonUrl(url) {
   }
 }
 
+function isDataUrl(value) {
+  return typeof value === 'string' && value.slice(0, 5) === 'data:';
+}
+
+/** Carica un'immagine base64 su Blob e ne restituisce l'URL pubblico. */
+async function uploadDataUrl(blob, value) {
+  var match = DATA_URL_RE.exec(value);
+  if (!match) return value;
+  var buffer = Buffer.from(match[3].replace(/\s/g, ''), 'base64');
+  var ext = match[2].toLowerCase() === 'jpeg' ? 'jpg' : match[2].toLowerCase();
+  // Nome derivato dal contenuto: ricaricare la stessa immagine è idempotente.
+  var hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 32);
+  var result = await blob.put(IMAGES_PREFIX + hash + '.' + ext, buffer, {
+    access: 'public',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: match[1].toLowerCase().replace('image/jpg', 'image/jpeg'),
+    cacheControlMaxAge: 31536000
+  });
+  return result.url;
+}
+
+/** Sostituisce copertina e blocchi immagine base64 con URL Blob. Ritorna true se ha modificato l'item. */
+async function externalizeImages(blob, item) {
+  if (!item) return false;
+  var changed = false;
+  if (isDataUrl(item.imageUrl)) {
+    var coverUrl = await uploadDataUrl(blob, item.imageUrl);
+    if (coverUrl !== item.imageUrl) {
+      item.imageUrl = coverUrl;
+      changed = true;
+    }
+  }
+  if (Array.isArray(item.blocks)) {
+    for (var i = 0; i < item.blocks.length; i++) {
+      var block = item.blocks[i];
+      if (!block || block.type !== 'image' || !isDataUrl(block.src)) continue;
+      var src = await uploadDataUrl(blob, block.src);
+      if (src !== block.src) {
+        item.blocks[i] = Object.assign({}, block, { src: src });
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+/** Migra i contenuti salvati prima dell'upload su Blob; in caso di errore restituisce l'item invariato. */
+async function migrateStoredImages(blob, item, pathname) {
+  try {
+    if (await externalizeImages(blob, item)) {
+      await putJson(blob, pathname, item);
+    }
+  } catch (e) {
+    console.error('[content] migrazione immagini fallita', pathname, e);
+  }
+}
+
 async function listPosts(blob) {
   var entries = await listAllBlobs(blob, POSTS_PREFIX);
   var posts = [];
   for (var i = 0; i < entries.length; i++) {
     var parsed = await readJsonUrl(entries[i].url);
     var post = normalizePost(parsed);
-    if (post) posts.push(post);
+    if (!post) continue;
+    await migrateStoredImages(blob, post, entries[i].pathname || POSTS_PREFIX + post.id + '.json');
+    posts.push(post);
   }
   posts.sort(function (a, b) {
     return (b.createdAt || 0) - (a.createdAt || 0);
@@ -199,7 +263,9 @@ async function listRecipes(blob) {
   for (var i = 0; i < entries.length; i++) {
     var parsed = await readJsonUrl(entries[i].url);
     var recipe = normalizeRecipe(parsed);
-    if (recipe) recipes.push(recipe);
+    if (!recipe) continue;
+    await migrateStoredImages(blob, recipe, entries[i].pathname || RECIPES_PREFIX + recipe.id + '.json');
+    recipes.push(recipe);
   }
   recipes.sort(function (a, b) {
     return (b.createdAt || 0) - (a.createdAt || 0);
@@ -317,6 +383,7 @@ module.exports = async function handler(req, res) {
         return;
       }
       post.updatedAt = Date.now();
+      await externalizeImages(blob, post);
       await putJson(blob, POSTS_PREFIX + post.id + '.json', post);
       json(res, 200, { ok: true, post: post });
       return;
@@ -329,6 +396,7 @@ module.exports = async function handler(req, res) {
         return;
       }
       recipe.updatedAt = Date.now();
+      await externalizeImages(blob, recipe);
       await putJson(blob, RECIPES_PREFIX + recipe.id + '.json', recipe);
       json(res, 200, { ok: true, recipe: recipe });
       return;
@@ -404,11 +472,13 @@ module.exports = async function handler(req, res) {
 
       for (i = 0; i < nextPosts.length; i++) {
         nextPosts[i].updatedAt = Date.now();
+        await externalizeImages(blob, nextPosts[i]);
         await putJson(blob, POSTS_PREFIX + nextPosts[i].id + '.json', nextPosts[i]);
         keepPost[nextPosts[i].id] = true;
       }
       for (i = 0; i < nextRecipes.length; i++) {
         nextRecipes[i].updatedAt = Date.now();
+        await externalizeImages(blob, nextRecipes[i]);
         await putJson(blob, RECIPES_PREFIX + nextRecipes[i].id + '.json', nextRecipes[i]);
         keepRecipe[nextRecipes[i].id] = true;
       }

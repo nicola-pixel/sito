@@ -59,22 +59,24 @@
     );
   }
 
-  function getBlogPosts() {
+  function readContentArray(key) {
+    var store = window.PriscillaContent;
+    if (store && typeof store.readArray === 'function') return store.readArray(key);
     try {
-      var raw = localStorage.getItem(STORAGE_KEY_BLOG);
-      return raw ? JSON.parse(raw) : [];
+      var raw = localStorage.getItem(key);
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }
   }
 
+  function getBlogPosts() {
+    return readContentArray(STORAGE_KEY_BLOG);
+  }
+
   function getRecipes() {
-    try {
-      var raw = localStorage.getItem(STORAGE_KEY_RICETTE);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return readContentArray(STORAGE_KEY_RICETTE);
   }
 
   function getPublishedBlogPosts() {
